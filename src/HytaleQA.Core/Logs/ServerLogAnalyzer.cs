@@ -9,19 +9,37 @@ namespace HytaleQA.Core.Logs;
 
 public sealed partial class ServerLogAnalyzer
 {
-    [GeneratedRegex(@"^\[(?<ts>[^\]]+)\]\s+\[(?<lvl>INFO|WARN|WARNING|ERROR|SEVERE|DEBUG|TRACE)\]\s+\[(?<ctx>[^\]]+)\]:\s*(?<msg>.*)$")]
-    private static partial Regex LogLineRegex();
+    [GeneratedRegex(@"^\[(?<ts>[^\]]+)\]\s+\[(?<lvl>INFO|WARN|WARNING|ERROR|SEVERE|FATAL|DEBUG|TRACE)\]\s+\[(?<ctx>[^\]]+)\]:\s*(?<msg>.*)$")]
+    private static partial Regex LegacyBracketLogRegex();
 
-    [GeneratedRegex(@"Starting Hytale Server version\s+(?<ver>[^\s.]+(?:\.[^\s.]+)*)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^\[(?<ts>\d{4}/\d{2}/\d{2}\s+\d{2}:\d{2}:\d{2})\s+(?<lvl>INFO|WARN|WARNING|ERROR|SEVERE|FATAL|DEBUG|TRACE)\]\s+\[(?<ctx>[^\]]+)\]\s+(?<msg>.*)$")]
+    private static partial Regex HytaleServerLogRegex();
+
+    [GeneratedRegex(@"^(?<ts>\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?)\|(?<lvl>INFO|WARN|WARNING|ERROR|SEVERE|FATAL|DEBUG|TRACE)\|(?<ctx>[^|]*)\|(?<msg>.*)$")]
+    private static partial Regex HytaleClientNLogRegex();
+
+    [GeneratedRegex(@"(?:Starting Hytale Server version\s+|Booting up HytaleServer\s+-\s+Version:\s*|HytaleClient\s+v)(?<ver>[^\s,(]+)", RegexOptions.IgnoreCase)]
     private static partial Regex ServerVersionRegex();
 
     [GeneratedRegex(@"(?:Loaded|Enabling|Plugin)\s+'(?<name>[^']+)'", RegexOptions.IgnoreCase)]
     private static partial Regex PluginNameRegex();
 
+    [GeneratedRegex(@"^-\s+(?<name>[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+)\b")]
+    private static partial Regex PluginManagerListRegex();
+
     [GeneratedRegex(@"(?<ex>[a-zA-Z0-9_$.]+(?:Exception|Error))\b")]
     private static partial Regex ExceptionTypeRegex();
 
-    [GeneratedRegex(@"\b(?:0x[0-9a-fA-F]+|\d+|\[[-]?\d+,\s*[-]?\d+\])\b")]
+    [GeneratedRegex(@"\s*\[CONTEXT\s+ratelimit_period=""[^""]*""\s*\]")]
+    private static partial Regex FloggerRateLimitContextRegex();
+
+    [GeneratedRegex(@"\$\$Lambda/0x[0-9a-fA-F]+@[0-9a-fA-F]+")]
+    private static partial Regex LambdaAddressRegex();
+
+    [GeneratedRegex(@"(?:\b\d+(?:\.\d+)?\s*(?:ms|us|ns)\b\s*)+")]
+    private static partial Regex DurationTupleRegex();
+
+    [GeneratedRegex(@"(?:0x[0-9a-fA-F]+|@[0-9a-fA-F]{6,}|\[[-]?\d+,\s*[-]?\d+\]|(?<![A-Za-z0-9_])-?\d+(?:\.\d+)?)")]
     private static partial Regex VariableTokenRegex();
 
     public LogAnalysisReport AnalyzeFile(string filePath)
@@ -68,17 +86,15 @@ public sealed partial class ServerLogAnalyzer
         while ((line = reader.ReadLine()) is not null)
         {
             totalLines++;
-            var match = LogLineRegex().Match(line);
-            if (match.Success)
+            if (TryParseLogLine(line, out var ts, out var level, out var ctx, out var msg))
             {
                 CommitCurrent();
-                var level = NormalizeLevel(match.Groups["lvl"].Value);
                 current = new LogEntry(
                     totalLines,
-                    match.Groups["ts"].Value,
+                    ts,
                     level,
-                    match.Groups["ctx"].Value,
-                    match.Groups["msg"].Value,
+                    ctx,
+                    msg,
                     []);
                 currentStack = [];
             }
@@ -119,7 +135,7 @@ public sealed partial class ServerLogAnalyzer
                 var verMatch = ServerVersionRegex().Match(entry.Message);
                 if (verMatch.Success)
                 {
-                    serverVersion = verMatch.Groups["ver"].Value;
+                    serverVersion = verMatch.Groups["ver"].Value.TrimEnd('.');
                 }
             }
 
@@ -131,6 +147,14 @@ public sealed partial class ServerLogAnalyzer
                 {
                     plugins.Add(plugMatch.Groups["name"].Value);
                 }
+                else
+                {
+                    var listMatch = PluginManagerListRegex().Match(entry.Message);
+                    if (listMatch.Success)
+                    {
+                        plugins.Add(listMatch.Groups["name"].Value);
+                    }
+                }
             }
 
             DetectDiagnostics(entry, diagnostics, seenDiagnostics);
@@ -138,7 +162,7 @@ public sealed partial class ServerLogAnalyzer
             if (entry.Level == "ERROR")
             {
                 var exType = ExtractExceptionType(entry);
-                var normalizedMsg = VariableTokenRegex().Replace(entry.Message, "<N>");
+                var normalizedMsg = NormalizeErrorMessage(entry.Message);
                 var fingerprint = $"{entry.Context}|{exType}|{normalizedMsg}";
 
                 if (!clusterAccumulators.TryGetValue(fingerprint, out var acc))
@@ -321,7 +345,9 @@ public sealed partial class ServerLogAnalyzer
 
         if ((combined.Contains("Can't keep up", StringComparison.OrdinalIgnoreCase) ||
              combined.Contains("tick took", StringComparison.OrdinalIgnoreCase) ||
-             combined.Contains("behind", StringComparison.OrdinalIgnoreCase) && entry.Level == "WARN") &&
+             combined.Contains("> TICK_STEP", StringComparison.OrdinalIgnoreCase) ||
+             combined.Contains("Took too long to", StringComparison.OrdinalIgnoreCase) ||
+             (combined.Contains("behind", StringComparison.OrdinalIgnoreCase) && entry.Level == "WARN")) &&
             seen.Add(RuleCatalog.LogTickLagSpike))
         {
             diagnostics.Add(new LogDiagnostic(
@@ -367,10 +393,69 @@ public sealed partial class ServerLogAnalyzer
         return "RuntimeError";
     }
 
+    private static bool TryParseLogLine(
+        string line,
+        out string timestamp,
+        out string level,
+        out string context,
+        out string message)
+    {
+        if (line.Length > 0 && line[0] == '[')
+        {
+            var serverMatch = HytaleServerLogRegex().Match(line);
+            if (serverMatch.Success)
+            {
+                timestamp = serverMatch.Groups["ts"].Value;
+                level = NormalizeLevel(serverMatch.Groups["lvl"].Value);
+                context = serverMatch.Groups["ctx"].Value.Trim();
+                message = serverMatch.Groups["msg"].Value.TrimEnd();
+                return true;
+            }
+
+            var legacyMatch = LegacyBracketLogRegex().Match(line);
+            if (legacyMatch.Success)
+            {
+                timestamp = legacyMatch.Groups["ts"].Value;
+                level = NormalizeLevel(legacyMatch.Groups["lvl"].Value);
+                context = legacyMatch.Groups["ctx"].Value.Trim();
+                message = legacyMatch.Groups["msg"].Value.TrimEnd();
+                return true;
+            }
+        }
+        else if (line.Contains('|'))
+        {
+            var clientMatch = HytaleClientNLogRegex().Match(line);
+            if (clientMatch.Success)
+            {
+                timestamp = clientMatch.Groups["ts"].Value;
+                level = NormalizeLevel(clientMatch.Groups["lvl"].Value);
+                var rawCtx = clientMatch.Groups["ctx"].Value.Trim();
+                context = string.IsNullOrEmpty(rawCtx) ? "HytaleClient" : rawCtx;
+                message = clientMatch.Groups["msg"].Value.TrimEnd();
+                return true;
+            }
+        }
+
+        timestamp = string.Empty;
+        level = string.Empty;
+        context = string.Empty;
+        message = string.Empty;
+        return false;
+    }
+
+    private static string NormalizeErrorMessage(string message)
+    {
+        var normalized = FloggerRateLimitContextRegex().Replace(message, string.Empty);
+        normalized = LambdaAddressRegex().Replace(normalized, "$$Lambda/<ADDR>");
+        normalized = DurationTupleRegex().Replace(normalized, "<DUR> ");
+        normalized = VariableTokenRegex().Replace(normalized, "<N>");
+        return normalized.Trim();
+    }
+
     private static string NormalizeLevel(string raw) => raw.ToUpperInvariant() switch
     {
         "WARNING" => "WARN",
-        "SEVERE" => "ERROR",
+        "SEVERE" or "FATAL" => "ERROR",
         var other => other
     };
 

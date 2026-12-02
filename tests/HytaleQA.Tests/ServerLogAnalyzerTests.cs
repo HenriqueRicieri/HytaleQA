@@ -67,4 +67,52 @@ public sealed class ServerLogAnalyzerTests : IDisposable
         Assert.Equal("release-1.4.2-ea", report.ServerVersion);
         Assert.Equal(4, report.ErrorCount);
     }
+
+    [Fact]
+    public void HytaleEarlyAccessServerLog_ParsesVersionPluginsTickOverrunsAndFloggerClusters()
+    {
+        const string sample = """
+        [2026/01/24 02:51:57   INFO]           [HytaleServer] Booting up HytaleServer - Version: 2026.01.17-deadbeef0, Revision: deadbeef00000000000000000000000000000000
+        [2026/01/24 02:51:57   INFO]          [PluginManager] - Hytale:ItemModule
+        [2026/01/24 02:51:57   INFO]          [PluginManager] - Hytale:BlockModule
+        [2026/01/24 02:52:10 SEVERE]                     [ChunkStore] Took too long to pre-load process chunk: 53ms 56us 800ns > TICK_STEP, Has GC Run: true, WorldChunk{x=5, z=-4, flags=00000000000000000000000000000100}
+        [2026/01/24 02:52:11 SEVERE]                     [ChunkStore] Took too long to pre-load process chunk: 42ms 120us > TICK_STEP, Has GC Run: true, WorldChunk{x=-2, z=11, flags=00000000000000000000000000000100}
+        [2026/01/24 02:52:12 SEVERE]                  [World|default] Took too long to run pre-load process hook for chunk: 33ms 435us 300ns > TICK_STEP, WorldChunk{x=6, z=-5, flags=00000000000000000000000000000100}, Hook: com.example.BlockModule$$Lambda/0x000000001e181c00@134ec0f3
+        [2026/01/24 02:52:12 SEVERE]                  [World|default] Took too long to run pre-load process hook for chunk: 61ms 10us > TICK_STEP, WorldChunk{x=-1, z=8, flags=00000000000000000000000000000100}, Hook: com.example.BlockModule$$Lambda/0x000000001e181c00@9988aabb
+        [2026/01/24 02:52:15 SEVERE]                         [Hytale] Missing replacement interactions for interaction: *Sample_Attack for var Melee_Start on item null [CONTEXT ratelimit_period="1 MINUTES" ]
+        [2026/01/24 02:52:18 SEVERE]                         [Hytale] Missing replacement interactions for interaction: *Sample_Attack for var Melee_Start on item null [CONTEXT ratelimit_period="1 MINUTES [skipped: 4]" ]
+        """;
+
+        var report = new ServerLogAnalyzer().AnalyzeText("ea-server.log", sample);
+
+        Assert.Equal("2026.01.17-deadbeef0", report.ServerVersion);
+        Assert.Contains("Hytale:ItemModule", report.LoadedPlugins);
+        Assert.Contains("Hytale:BlockModule", report.LoadedPlugins);
+        Assert.Equal(6, report.ErrorCount);
+        Assert.Equal(3, report.ErrorClusters.Count);
+        Assert.All(report.ErrorClusters, c => Assert.Equal(2, c.Count));
+        Assert.Contains(report.Diagnostics, d => d.RuleId == RuleCatalog.LogTickLagSpike);
+    }
+
+    [Fact]
+    public void HytaleEarlyAccessClientNLog_ParsesPipeDelimitedLinesAndEmptyContext()
+    {
+        const string sample = """
+        2026-09-04 19:56:45.3044|INFO|HytaleClient.Application.Program|HytaleClient v0.6.3 (Windows x64 Release - .NET 10.0.11)
+        2026-09-04 19:56:50.9965|WARN||ReceiveLoop: No packets received for 5.0s (total: 1024)
+        2026-09-04 19:57:01.1120|ERROR|HytaleClient.Networking.PacketHandler|SocketException while reading frame 42
+        2026-09-04 19:57:02.1120|FATAL|HytaleClient.Networking.PacketHandler|SocketException while reading frame 99
+        """;
+
+        var report = new ServerLogAnalyzer().AnalyzeText("ea-client.log", sample);
+
+        Assert.Equal("0.6.3", report.ServerVersion);
+        Assert.Equal(4, report.ParsedEntries);
+        Assert.Equal(1, report.InfoCount);
+        Assert.Equal(1, report.WarningCount);
+        Assert.Equal(2, report.ErrorCount);
+        var cluster = Assert.Single(report.ErrorClusters);
+        Assert.Equal(2, cluster.Count);
+        Assert.Equal("SocketException", cluster.ExceptionType);
+    }
 }
