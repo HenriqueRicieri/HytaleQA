@@ -1,0 +1,10 @@
+{
+  "Drops": [
+    {
+      "ItemId": "Ghost_Item_404",
+      "MinDrop": 5,
+      "MaxDrop": 2,
+      "Chance": 1.5
+    }
+  ]
+}

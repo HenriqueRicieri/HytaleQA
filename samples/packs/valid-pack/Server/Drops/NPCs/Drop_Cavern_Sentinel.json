@@ -1,0 +1,16 @@
+{
+  "Drops": [
+    {
+      "ItemId": "Emerald_Shard",
+      "MinDrop": 1,
+      "MaxDrop": 3,
+      "Chance": 0.65
+    },
+    {
+      "ItemId": "Emerald_Blade",
+      "MinDrop": 1,
+      "MaxDrop": 1,
+      "Chance": 0.08
+    }
+  ]
+}

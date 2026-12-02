@@ -1,0 +1,23 @@
+{
+  "operators": [
+    {
+      "uuid": "550e8400-e29b-41d4-a716-446655440000",
+      "name": "QALead",
+      "level": 4
+    }
+  ],
+  "groups": {
+    "default": {
+      "permissions": [
+        "hytale.command.help",
+        "hytale.command.list"
+      ]
+    },
+    "qa-testers": {
+      "permissions": [
+        "hytale.command.tp",
+        "gamemode.self"
+      ]
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "Group": "com.hytaleqa.samples",
+  "Name": "EmeraldFrontierPack",
+  "Version": "1.2.0",
+  "Description": "Reference valid Hytale asset pack used for HytaleQA validation tests.",
+  "Authors": [
+    {
+      "Name": "Henrique Ricieri",
+      "Email": "henriquericieri.dev@gmail.com"
+    }
+  ],
+  "Main": "com.hytaleqa.samples.EmeraldFrontierPlugin",
+  "ServerVersion": ">=1.0.0",
+  "Dependencies": {
+    "Hytale:Core": ">=1.0.0"
+  },
+  "OptionalDependencies": {},
+  "DisabledByDefault": false,
+  "IncludesAssetPack": true
+}

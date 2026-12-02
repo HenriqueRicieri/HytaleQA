@@ -1,0 +1,17 @@
+bin/
+obj/
+.vs/
+.vscode/
+.idea/
+TestResults/
+artifacts/
+out/
+*.user
+*.suo
+*.log
+!samples/logs/*.log
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+Thumbs.db

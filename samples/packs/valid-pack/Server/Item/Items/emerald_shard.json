@@ -1,0 +1,16 @@
+{
+  "Id": "Emerald_Shard",
+  "TranslationProperties": {
+    "Name": "Emerald Shard",
+    "Description": "A raw crystal shard mined in frontier caverns."
+  },
+  "Icon": "Icons/ItemsGenerated/emerald_shard_icon.png",
+  "Model": "Items/emerald_shard/model.blockymodel",
+  "Texture": "Items/emerald_shard/texture.png",
+  "Quality": "Uncommon",
+  "MaxStack": 64,
+  "ItemLevel": 12,
+  "Categories": [
+    "Items.Materials"
+  ]
+}

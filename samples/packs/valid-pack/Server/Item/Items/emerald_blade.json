@@ -1,0 +1,34 @@
+{
+  "Id": "Emerald_Blade",
+  "TranslationProperties": {
+    "Name": "Emerald Blade",
+    "Description": "Forged from frontier emerald shards."
+  },
+  "Icon": "Icons/ItemsGenerated/emerald_blade_icon.png",
+  "Model": "Items/emerald_blade/model.blockymodel",
+  "Texture": "Items/emerald_blade/texture.png",
+  "Quality": "Rare",
+  "MaxStack": 1,
+  "ItemLevel": 24,
+  "Categories": [
+    "Items.Weapons"
+  ],
+  "Recipe": {
+    "TimeSeconds": 4.0,
+    "Input": [
+      {
+        "ItemId": "Emerald_Shard",
+        "Quantity": 3
+      }
+    ],
+    "BenchRequirement": [
+      {
+        "Id": "Workbench",
+        "Type": "Crafting",
+        "Categories": [
+          "Workbench_Survival"
+        ]
+      }
+    ]
+  }
+}

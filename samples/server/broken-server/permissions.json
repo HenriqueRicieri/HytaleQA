@@ -1,0 +1,12 @@
+{
+  "operators": [
+    {
+      "uuid": "not-a-valid-uuid",
+      "name": "BrokenAdmin",
+      "level": 9
+    }
+  ],
+  "groups": {
+    "broken-group": {}
+  }
+}

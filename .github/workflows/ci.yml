@@ -1,0 +1,181 @@
+name: HytaleQA CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1-5"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-unit-tests:
+    name: Build & xUnit Suite (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore dependencies
+        run: dotnet restore HytaleQA.sln
+
+      - name: Build solution (Release, warnings as errors)
+        run: dotnet build HytaleQA.sln --configuration Release --no-restore
+
+      - name: Run xUnit tests with coverage
+        run: >
+          dotnet test tests/HytaleQA.Tests/HytaleQA.Tests.csproj
+          --configuration Release
+          --no-build
+          --logger "trx;LogFileName=xunit-results.trx"
+          --collect:"XPlat Code Coverage"
+          --results-directory TestResults
+
+      - name: Upload test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results-${{ matrix.os }}
+          path: TestResults
+          retention-days: 14
+
+  cli-acceptance-and-trends:
+    name: CLI Acceptance, Dogfood & Quality Trends
+    needs: build-and-unit-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build CLI
+        run: dotnet build src/HytaleQA.Cli/HytaleQA.Cli.csproj --configuration Release
+
+      - name: Run Python black-box CLI acceptance suite
+        run: python3 -m unittest discover -s analytics -p "test_*.py" -v
+
+      - name: Validate sample packs and server configs (dogfood)
+        run: |
+          mkdir -p artifacts/reports
+          CLI="dotnet src/HytaleQA.Cli/bin/Release/net10.0/hytale-qa.dll"
+
+          $CLI validate-pack samples/packs/valid-pack --strict \
+            --json-out artifacts/reports/02-valid-pack.json \
+            --sarif-out artifacts/reports/valid-pack.sarif \
+            --junit-out artifacts/reports/valid-pack.junit.xml \
+            --out artifacts/reports/valid-pack.md
+
+          set +e
+          $CLI validate-pack samples/packs/broken-pack \
+            --json-out artifacts/reports/01-broken-pack.json \
+            --sarif-out artifacts/reports/broken-pack.sarif \
+            --junit-out artifacts/reports/broken-pack.junit.xml \
+            --out artifacts/reports/broken-pack.md
+          BROKEN_CODE=$?
+          set -e
+          if [ "$BROKEN_CODE" -ne 1 ]; then
+            echo "Expected broken-pack to exit 1, got $BROKEN_CODE"
+            exit 1
+          fi
+
+          $CLI validate-server samples/server/valid-server --strict \
+            --out artifacts/reports/valid-server.md
+
+          $CLI analyze-log samples/logs/crash-session.log \
+            --out artifacts/reports/crash-bug-report.md
+
+      - name: Generate quality trend dashboard and run-over-run diff
+        run: |
+          python3 analytics/trend_report.py \
+            artifacts/reports/01-broken-pack.json \
+            artifacts/reports/02-valid-pack.json \
+            --html-out artifacts/reports/trend-dashboard.html \
+            --md-out artifacts/reports/trend-summary.md \
+            --json-out artifacts/reports/trend-summary.json
+          cat artifacts/reports/trend-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload QA reports and trend dashboard
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-reports-and-trends
+          path: artifacts/reports
+          retention-days: 14
+
+  scale-benchmark-gate:
+    name: Scale & Memory Regression Gate (2,000+ Assets)
+    needs: build-and-unit-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build CLI
+        run: dotnet build src/HytaleQA.Cli/HytaleQA.Cli.csproj --configuration Release
+
+      - name: Run 2,000+ file synthetic pack benchmark
+        run: |
+          mkdir -p artifacts/bench
+          dotnet src/HytaleQA.Cli/bin/Release/net10.0/hytale-qa.dll bench \
+            --items 700 --drops 150 --npcs 80 --max-ms 15000 \
+            --out artifacts/bench/bench.md
+          cat artifacts/bench/bench.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scale-benchmark
+          path: artifacts/bench
+          retention-days: 14
+
+  gui-e2e-harness:
+    name: Headless Desktop GUI E2E Harness
+    needs: build-and-unit-tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Run headless Avalonia E2E suite
+        run: dotnet run --configuration Release --project tools/HytaleQA.E2E/HytaleQA.E2E.csproj -- . artifacts/e2e
+
+      - name: Upload E2E screenshots and exported bug report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-e2e-artifacts
+          path: artifacts/e2e
+          retention-days: 14

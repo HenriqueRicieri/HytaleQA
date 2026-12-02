@@ -1,0 +1,30 @@
+{
+  "Id": "Cavern_Sentinel",
+  "Model": "Items/emerald_blade/model.blockymodel",
+  "Role": {
+    "States": [
+      {
+        "Name": "Idle",
+        "Instructions": [
+          {
+            "Sensor": {
+              "Type": "Player",
+              "Range": 10,
+              "Filters": [
+                {
+                  "Type": "ItemInHand",
+                  "Items": [
+                    "Emerald_Shard"
+                  ]
+                }
+              ]
+            },
+            "HeadMotion": {
+              "Type": "Watch"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

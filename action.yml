@@ -1,0 +1,51 @@
+name: "HytaleQA Pack Validator"
+description: "Validate Hytale asset packs and server configs in CI with SARIF, JUnit, JSON, and Markdown reporting."
+author: "Henrique Ricieri"
+inputs:
+  pack-path:
+    description: "Path to the Hytale asset pack root containing manifest.json"
+    required: true
+  known-ids:
+    description: "Optional file containing base-game ItemIds (one per line)"
+    required: false
+    default: ""
+  strict:
+    description: "Fail the quality gate on warnings as well as errors"
+    required: false
+    default: "false"
+  sarif-output:
+    description: "Path to write SARIF 2.1.0 results"
+    required: false
+    default: "hytale-qa.sarif"
+  junit-output:
+    description: "Path to write JUnit XML results"
+    required: false
+    default: "hytale-qa-junit.xml"
+runs:
+  using: "composite"
+  steps:
+    - name: Setup .NET 10
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: "10.0.x"
+
+    - name: Run HytaleQA validation
+      shell: bash
+      run: |
+        EXTRA_ARGS=()
+        if [ "${{ inputs.strict }}" = "true" ]; then
+          EXTRA_ARGS+=(--strict)
+        fi
+        if [ -n "${{ inputs.known-ids }}" ]; then
+          EXTRA_ARGS+=(--known-ids "${{ inputs.known-ids }}")
+        fi
+
+        dotnet run --configuration Release --project "${{ github.action_path }}/src/HytaleQA.Cli/HytaleQA.Cli.csproj" -- \
+          validate-pack "${{ inputs.pack-path }}" \
+          --sarif-out "${{ inputs.sarif-output }}" \
+          --junit-out "${{ inputs.junit-output }}" \
+          --out "hytale-qa-summary.md" \
+          "${EXTRA_ARGS[@]}"
+        STATUS=$?
+        cat hytale-qa-summary.md >> "$GITHUB_STEP_SUMMARY"
+        exit $STATUS

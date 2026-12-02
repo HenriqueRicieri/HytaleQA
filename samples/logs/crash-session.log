@@ -1,0 +1,21 @@
+[2026-11-28 14:20:15] [INFO] [HytaleServer]: Starting Hytale Server version release-1.4.2-ea
+[2026-11-28 14:20:16] [INFO] [AuthHandler]: Waiting for device verification at https://oauth.accounts.hytale.com/device (run /auth login)
+[2026-11-28 14:20:28] [INFO] [AuthHandler]: Authentication successful! Mode: OAUTH_DEVICE
+[2026-11-28 14:20:29] [INFO] [PluginLoader]: Loaded 'EmeraldFrontierPack' v1.2.0
+[2026-11-28 14:20:30] [WARN] [PluginLoader]: Plugin 'LegacyMinigames' targets an older API version (1.0) and may break in future updates.
+[2026-11-28 14:20:31] [INFO] [WorldManager]: Loading world 'default' from disk...
+[2026-11-28 14:21:05] [WARN] [WorldTick]: Can't keep up! Server tick took 184ms (running 1420ms behind)
+[2026-11-28 14:21:40] [ERROR] [ChunkGenerator]: Failed to generate chunk at [12, -4] due to unexpected null asset reference.
+java.lang.NullPointerException: Cannot read field "assetId" because "template" is null
+    at com.hypixel.hytale.world.gen.ChunkGenerator.processTemplate(ChunkGenerator.java:142)
+    at com.hypixel.hytale.world.gen.ChunkGenerator.generate(ChunkGenerator.java:89)
+[2026-11-28 14:21:44] [ERROR] [ChunkGenerator]: Failed to generate chunk at [18, -7] due to unexpected null asset reference.
+java.lang.NullPointerException: Cannot read field "assetId" because "template" is null
+    at com.hypixel.hytale.world.gen.ChunkGenerator.processTemplate(ChunkGenerator.java:142)
+    at com.hypixel.hytale.world.gen.ChunkGenerator.generate(ChunkGenerator.java:89)
+[2026-11-28 14:22:02] [ERROR] [AssetLoader]: Failed to parse Server/Item/Items/malformed.json: com.google.gson.JsonSyntaxException: Expected name at line 4 column 1
+    at com.google.gson.Gson.fromJson(Gson.java:1058)
+    at com.hypixel.hytale.assets.AssetLoader.loadItem(AssetLoader.java:211)
+[2026-11-28 14:24:11] [SEVERE] [ServerThread]: Unhandled fatal error: java.lang.OutOfMemoryError: Java heap space
+    at java.base/java.util.Arrays.copyOf(Arrays.java:3512)
+    at com.hypixel.hytale.world.chunk.ChunkCache.expand(ChunkCache.java:78)

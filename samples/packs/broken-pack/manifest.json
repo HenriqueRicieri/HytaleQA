@@ -1,0 +1,12 @@
+{
+  "Group": "com.hytaleqa.samples",
+  "Name": "BrokenPackDemo",
+  "Version": "1.0",
+  "Description": "Intentionally broken pack exercising HytaleQA validation rules.",
+  "Main": "InvalidMainClassName",
+  "ServerVersion": "*",
+  "Dependencies": {
+    "InvalidDepKey": ">=1.0.0"
+  },
+  "IncludesAssetPack": true
+}

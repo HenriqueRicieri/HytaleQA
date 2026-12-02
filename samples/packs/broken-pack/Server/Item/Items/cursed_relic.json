@@ -1,0 +1,15 @@
+{
+  "Id": "Cursed_Relic",
+  "Icon": "Icons/ItemsGenerated/Cursed_Relic.png",
+  "Model": "Items/cursed_relic/missing.blockymodel",
+  "MaxStack": 0,
+  "Recipe": {
+    "TimeSeconds": -2.0,
+    "Input": [
+      {
+        "ItemId": "NonExistent_Crystal",
+        "Quantity": 2
+      }
+    ]
+  }
+}

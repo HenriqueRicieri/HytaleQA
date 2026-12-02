@@ -1,0 +1,145 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:HytaleQA.App.ViewModels"
+        xmlns:models="using:HytaleQA.Core.Models"
+        x:Class="HytaleQA.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="HytaleQA - Asset, Server &amp; Log QA Workbench"
+        Width="1120"
+        Height="740"
+        MinWidth="860"
+        MinHeight="560"
+        Background="#14181F">
+
+  <DockPanel Margin="16">
+    <Border DockPanel.Dock="Top"
+            Background="#1C222D"
+            BorderBrush="#2C3647"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="14,10"
+            Margin="0,0,0,12">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="4">
+          <TextBlock Text="HytaleQA Workbench"
+                     FontSize="20"
+                     FontWeight="SemiBold"
+                     Foreground="#F3F6FA" />
+          <TextBlock Text="{Binding StatusHeadline}"
+                     FontSize="13"
+                     Foreground="#A9B7CC" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Content="Export Report..." Click="OnExportClicked" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <Border DockPanel.Dock="Bottom"
+            Background="#1C222D"
+            BorderBrush="#2C3647"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="12,8"
+            Margin="0,12,0,0">
+      <TextBlock Text="{Binding SummaryMetrics}"
+                 FontFamily="Consolas, Monospace"
+                 FontSize="12"
+                 Foreground="#DCE5F2" />
+    </Border>
+
+    <TabControl SelectedIndex="{Binding SelectedTabIndex}">
+      <TabItem Header="Pack &amp; Server Validator">
+        <DockPanel Margin="0,10,0,0">
+          <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,10">
+            <Grid ColumnDefinitions="130,*,Auto,Auto" ColumnSpacing="8">
+              <TextBlock Text="Asset Pack Folder" VerticalAlignment="Center" Foreground="#DCE5F2" />
+              <TextBox Grid.Column="1" Text="{Binding PackPath}" PlaceholderText="Path to Hytale pack containing manifest.json" />
+              <Button Grid.Column="2" Content="Browse" Click="OnBrowsePackClicked" />
+              <Button Grid.Column="3" Content="Validate Pack" Command="{Binding ValidatePackCommand}" Classes="accent" />
+            </Grid>
+
+            <Grid ColumnDefinitions="130,*,Auto,Auto" ColumnSpacing="8">
+              <TextBlock Text="Server Directory" VerticalAlignment="Center" Foreground="#DCE5F2" />
+              <TextBox Grid.Column="1" Text="{Binding ServerPath}" PlaceholderText="Path to server folder containing config.json" />
+              <Button Grid.Column="2" Content="Browse" Click="OnBrowseServerClicked" />
+              <Button Grid.Column="3" Content="Validate Server" Command="{Binding ValidateServerCommand}" />
+            </Grid>
+
+            <Grid ColumnDefinitions="160,*" ColumnSpacing="8" Margin="0,4,0,0">
+              <ComboBox ItemsSource="{Binding SeverityOptions}" SelectedItem="{Binding SeverityFilter}" />
+              <TextBox Grid.Column="1" Text="{Binding SearchQuery}" PlaceholderText="Filter findings by rule ID, file path, or message..." />
+            </Grid>
+          </StackPanel>
+
+          <Border Background="#181D26" BorderBrush="#2C3647" BorderThickness="1" CornerRadius="6" Padding="8">
+            <ListBox ItemsSource="{Binding FilteredIssues}" Background="Transparent">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="models:ValidationIssue">
+                  <Border BorderBrush="#263040" BorderThickness="0,0,0,1" Padding="6,8">
+                    <Grid ColumnDefinitions="82,115,240,*" ColumnSpacing="10">
+                      <TextBlock Text="{Binding Severity}" FontWeight="Bold" Foreground="#F6C177" />
+                      <TextBlock Grid.Column="1" Text="{Binding RuleId}" FontFamily="Consolas, Monospace" Foreground="#8CC4FF" />
+                      <TextBlock Grid.Column="2" Text="{Binding FilePath}" FontFamily="Consolas, Monospace" TextTrimming="CharacterEllipsis" Foreground="#D4DCE8" />
+                      <StackPanel Grid.Column="3" Spacing="2">
+                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Foreground="#F3F6FA" />
+                        <TextBlock Text="{Binding Suggestion}" TextWrapping="Wrap" FontSize="11" Foreground="#8FA1B8" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Border>
+        </DockPanel>
+      </TabItem>
+
+      <TabItem Header="Log Analyzer &amp; Bug Report Helper">
+        <DockPanel Margin="0,10,0,0">
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="130,*,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,10">
+            <TextBlock Text="Server Log File" VerticalAlignment="Center" Foreground="#DCE5F2" />
+            <TextBox Grid.Column="1" Text="{Binding LogFilePath}" PlaceholderText="Path to logs/latest.log or archived .log.gz" />
+            <Button Grid.Column="2" Content="Browse" Click="OnBrowseLogClicked" />
+            <Button Grid.Column="3" Content="Analyze Log" Command="{Binding AnalyzeLogCommand}" Classes="accent" />
+          </Grid>
+
+          <Grid ColumnDefinitions="1*,1.15*" ColumnSpacing="12">
+            <Border Background="#181D26" BorderBrush="#2C3647" BorderThickness="1" CornerRadius="6" Padding="10">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Deduplicated Error Clusters" FontWeight="SemiBold" Margin="0,0,0,8" Foreground="#F3F6FA" />
+                <ListBox ItemsSource="{Binding LogClusters}" Background="Transparent">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="models:ErrorCluster">
+                      <Border BorderBrush="#263040" BorderThickness="0,0,0,1" Padding="4,6">
+                        <StackPanel Spacing="2">
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{Binding Count, StringFormat='{}{0}x'}" FontWeight="Bold" Foreground="#FF7A7A" />
+                            <TextBlock Text="{Binding ExceptionType}" FontFamily="Consolas, Monospace" Foreground="#8CC4FF" />
+                            <TextBlock Text="{Binding Context, StringFormat='[{0}]'}" Foreground="#A9B7CC" />
+                          </StackPanel>
+                          <TextBlock Text="{Binding SampleMessage}" TextWrapping="Wrap" FontSize="12" Foreground="#DCE5F2" />
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </DockPanel>
+            </Border>
+
+            <Border Grid.Column="1" Background="#181D26" BorderBrush="#2C3647" BorderThickness="1" CornerRadius="6" Padding="10">
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Generated Markdown Bug Report" FontWeight="SemiBold" Margin="0,0,0,8" Foreground="#F3F6FA" />
+                <TextBox Text="{Binding BugReportMarkdown}"
+                         IsReadOnly="True"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         FontFamily="Consolas, Monospace"
+                         FontSize="12" />
+              </DockPanel>
+            </Border>
+          </Grid>
+        </DockPanel>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>

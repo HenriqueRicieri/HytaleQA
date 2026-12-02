@@ -1,0 +1,17 @@
+{
+  "Version": 4,
+  "ServerName": "HytaleQA Staging Server",
+  "MOTD": "Automated QA staging environment",
+  "Password": "",
+  "MaxPlayers": 50,
+  "MaxViewRadius": 16,
+  "LocalCompressionEnabled": false,
+  "Defaults": {
+    "World": "default",
+    "GameMode": "Adventure",
+    "HardcoreMode": "None",
+    "CrashRecovery": {}
+  },
+  "DefaultModsEnabled": true,
+  "RequireJoinPermission": false
+}

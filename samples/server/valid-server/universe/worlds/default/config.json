@@ -1,0 +1,13 @@
+{
+  "WorldName": "default",
+  "Seed": 13372026,
+  "GameMode": "Adventure",
+  "PvPEnabled": true,
+  "FallDamage": true,
+  "IsSavingChunks": true,
+  "AllowMonsterSpawning": true,
+  "TimeSettings": {
+    "DayCycleEnabled": true,
+    "TimeSpeedMultiplier": 1.0
+  }
+}
