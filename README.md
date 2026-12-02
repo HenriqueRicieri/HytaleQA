@@ -19,6 +19,16 @@ HytaleQA pulls both jobs into CI and into a small desktop app:
 - `analytics/trend_report.py` (Python 3 stdlib) reads JSON reports across runs, diffs the latest run against the previous one (new, fixed, and persistent findings), calculates pass rate and p95 scan duration, and builds a standalone HTML report alongside a Markdown CI summary.
 - `hytale-qa bench` generates a deterministic synthetic pack (2,300+ files) and enforces a validation latency budget in CI.
 
+## Real-world validation (Hytale Early Access)
+
+Running the initial validators and log parser against a local Hytale Early Access installation (6 client session logs, 4 singleplayer server logs, a live world save, and the `Assets.zip` schema layout with 68,844 entries; no proprietary game files are committed) surfaced concrete mismatches that were fixed and covered by anonymized unit tests:
+
+- **Log formats and noise clustering:** Real Hytale Early Access server logs use `[YYYY/MM/DD HH:mm:ss  LEVEL] [Context] Message` with Google Flogger `[CONTEXT ratelimit_period="..."]` suffixes, `> TICK_STEP` chunk overruns, and JVM `$$Lambda/0x...@hash` tokens, while client logs use NLog pipe-delimited lines (`timestamp|LEVEL|Context|Message`, sometimes with empty context). Supporting both formats and normalizing duration tuples, negative chunk coordinates, lambda hashes, and Flogger rate-limit tags took real-log parsing from 0 entries to:
+  - **Client logs:** 4.26 MB session log (`21,887` lines) parsed in **84 ms** (`21,824` structured entries, version `0.6.3`); all 6 local client logs (`6.56 MB`, `38,492` lines) parse in `15-84 ms` each.
+  - **Server logs:** 4 local server logs (`1.03 MB`, `7,481` lines) parse in `52-68 ms` each, extracting exact build versions, all `79` core plugins, and `HYT-LOG-004` tick-overrun diagnostics while collapsing **1,086 raw `SEVERE` entries into 101 unique clusters** (for example, `326 -> 31` on the largest server log).
+- **Save and server config false positives:** Real `permissions.json` maps `groups` directly to string arrays (`"OP": ["*"]`) alongside a `users` UUID map, and singleplayer `config.json` omits dedicated-server keys. Aligning `ServerConfigValidator` eliminated 2 false-positive `HYT-SRV-004` errors and 1 warning on a live save (5 files scanned in **12 ms**, strict gate `PASSED`) while adding range checks for `DaytimeDurationSeconds`, `NighttimeDurationSeconds`, and `Death` loss percentages.
+- **Asset pack schema alignment:** Inspecting the shipped `Assets.zip` layout showed that vanilla `Server/Item/Items/` and `Server/NPC/Roles/` files derive their asset ID from the filename stem when top-level `Id` is omitted, ~35% of sampled `Recipe.Input` entries use `ResourceTypeId` instead of `ItemId`, `Server/Drops/` uses polymorphic `Container` trees (`Multiple`, `Single`, `Choice`) with nested `Item.ItemId`, and block definitions also live under `Server/Item/Block/`. `AssetPackValidator` now supports both the Early Access schemas and the simpler pack format.
+
 ## Desktop workbench
 
 Screenshots captured by `tools/HytaleQA.E2E` during CI:
