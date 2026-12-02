@@ -92,9 +92,17 @@ public sealed class ServerConfigValidator
         using (doc)
         {
             var root = doc.RootElement;
-            if (!root.TryGetProperty("ServerName", out var nameProp) ||
-                nameProp.ValueKind != JsonValueKind.String ||
-                string.IsNullOrWhiteSpace(nameProp.GetString()))
+            var hasServerNameProp = root.TryGetProperty("ServerName", out var nameProp);
+            var isDedicatedConfig = hasServerNameProp ||
+                root.TryGetProperty("MaxPlayers", out _) ||
+                root.TryGetProperty("MaxViewRadius", out _) ||
+                root.TryGetProperty("Version", out _) ||
+                root.TryGetProperty("MOTD", out _);
+
+            if (isDedicatedConfig &&
+                (!hasServerNameProp ||
+                 nameProp.ValueKind != JsonValueKind.String ||
+                 string.IsNullOrWhiteSpace(nameProp.GetString())))
             {
                 issues.Add(new ValidationIssue(
                     RuleCatalog.ServerUnsafeSetting,
@@ -196,20 +204,98 @@ public sealed class ServerConfigValidator
                 }
             }
 
+            if (root.TryGetProperty("users", out var usersProp))
+            {
+                if (usersProp.ValueKind != JsonValueKind.Object)
+                {
+                    issues.Add(new ValidationIssue(
+                        RuleCatalog.ServerInvalidPermission,
+                        IssueSeverity.Error,
+                        "ServerConfig",
+                        "permissions.json",
+                        "'users' must be a JSON object mapping player UUIDs to permission entries."));
+                }
+                else
+                {
+                    foreach (var user in usersProp.EnumerateObject())
+                    {
+                        if (!Guid.TryParse(user.Name, out _))
+                        {
+                            issues.Add(new ValidationIssue(
+                                RuleCatalog.ServerInvalidPermission,
+                                IssueSeverity.Error,
+                                "ServerConfig",
+                                "permissions.json",
+                                $"User entry key '{user.Name}' is not a valid RFC 4122 UUID.",
+                                Suggestion: "Use a valid RFC 4122 UUID as the key under 'users'."));
+                        }
+
+                        if (user.Value.ValueKind != JsonValueKind.Object)
+                        {
+                            issues.Add(new ValidationIssue(
+                                RuleCatalog.ServerInvalidPermission,
+                                IssueSeverity.Error,
+                                "ServerConfig",
+                                "permissions.json",
+                                $"User entry '{user.Name}' must be a JSON object."));
+                            continue;
+                        }
+
+                        if (user.Value.TryGetProperty("groups", out var userGroupsProp))
+                        {
+                            if (userGroupsProp.ValueKind != JsonValueKind.Array ||
+                                userGroupsProp.EnumerateArray().Any(g => g.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(g.GetString())))
+                            {
+                                issues.Add(new ValidationIssue(
+                                    RuleCatalog.ServerInvalidPermission,
+                                    IssueSeverity.Error,
+                                    "ServerConfig",
+                                    "permissions.json",
+                                    $"User entry '{user.Name}' has an invalid 'groups' array."));
+                            }
+                        }
+                    }
+                }
+            }
+
             if (root.TryGetProperty("groups", out var groupsProp) && groupsProp.ValueKind == JsonValueKind.Object)
             {
                 foreach (var group in groupsProp.EnumerateObject())
                 {
-                    if (group.Value.ValueKind != JsonValueKind.Object ||
-                        !group.Value.TryGetProperty("permissions", out var permsProp) ||
-                        permsProp.ValueKind != JsonValueKind.Array)
+                    if (group.Value.ValueKind == JsonValueKind.Array)
+                    {
+                        if (group.Value.EnumerateArray().Any(p => p.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(p.GetString())))
+                        {
+                            issues.Add(new ValidationIssue(
+                                RuleCatalog.ServerInvalidPermission,
+                                IssueSeverity.Error,
+                                "ServerConfig",
+                                "permissions.json",
+                                $"Permission group '{group.Name}' contains a non-string or empty permission entry."));
+                        }
+                    }
+                    else if (group.Value.ValueKind == JsonValueKind.Object &&
+                             group.Value.TryGetProperty("permissions", out var permsProp) &&
+                             permsProp.ValueKind == JsonValueKind.Array)
+                    {
+                        if (permsProp.EnumerateArray().Any(p => p.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(p.GetString())))
+                        {
+                            issues.Add(new ValidationIssue(
+                                RuleCatalog.ServerInvalidPermission,
+                                IssueSeverity.Error,
+                                "ServerConfig",
+                                "permissions.json",
+                                $"Permission group '{group.Name}' contains a non-string or empty permission entry."));
+                        }
+                    }
+                    else
                     {
                         issues.Add(new ValidationIssue(
                             RuleCatalog.ServerInvalidPermission,
                             IssueSeverity.Error,
                             "ServerConfig",
                             "permissions.json",
-                            $"Permission group '{group.Name}' is missing a 'permissions' array."));
+                            $"Permission group '{group.Name}' must be an array of permission strings or an object with a 'permissions' array."));
                     }
                 }
             }
@@ -250,6 +336,39 @@ public sealed class ServerConfigValidator
                     "ServerConfig",
                     relPath,
                     $"TimeSpeedMultiplier cannot be negative ({mult})."));
+            }
+
+            foreach (var durationField in new[] { "DaytimeDurationSeconds", "NighttimeDurationSeconds" })
+            {
+                if (root.TryGetProperty(durationField, out var durProp) &&
+                    (durProp.ValueKind != JsonValueKind.Number || !durProp.TryGetDouble(out var dur) || dur <= 0))
+                {
+                    issues.Add(new ValidationIssue(
+                        RuleCatalog.ServerUnsafeSetting,
+                        IssueSeverity.Error,
+                        "ServerConfig",
+                        relPath,
+                        $"{durationField} must be a positive number."));
+                }
+            }
+
+            if (root.TryGetProperty("Death", out var deathProp) && deathProp.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var pctField in new[] { "ItemsAmountLossPercentage", "ItemsDurabilityLossPercentage" })
+                {
+                    if (deathProp.TryGetProperty(pctField, out var pctProp) &&
+                        pctProp.ValueKind == JsonValueKind.Number &&
+                        pctProp.TryGetDouble(out var pct) &&
+                        (pct < 0.0 || pct > 100.0))
+                    {
+                        issues.Add(new ValidationIssue(
+                            RuleCatalog.ServerUnsafeSetting,
+                            IssueSeverity.Error,
+                            "ServerConfig",
+                            relPath,
+                            $"Death.{pctField} ({pct}) must be between 0 and 100."));
+                    }
+                }
             }
         }
     }
