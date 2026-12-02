@@ -280,6 +280,12 @@ public sealed class AssetPackValidator
                     {
                         itemReferences.Add((inputIdProp.GetString()!, relPack, "Recipe.Input"));
                     }
+                    else if (input.TryGetProperty("ResourceTypeId", out var resTypeProp) &&
+                             resTypeProp.ValueKind == JsonValueKind.String &&
+                             !string.IsNullOrWhiteSpace(resTypeProp.GetString()))
+                    {
+                        // Hytale Early Access recipes can reference a resource tag/category via ResourceTypeId instead of a specific ItemId.
+                    }
                     else
                     {
                         issues.Add(new ValidationIssue(
@@ -287,7 +293,7 @@ public sealed class AssetPackValidator
                             IssueSeverity.Error,
                             "Data",
                             relPack,
-                            "Recipe.Input entry is missing ItemId."));
+                            "Recipe.Input entry must specify ItemId or ResourceTypeId."));
                     }
 
                     if (input.TryGetProperty("Quantity", out var qtyProp) &&
@@ -323,6 +329,12 @@ public sealed class AssetPackValidator
         List<(string ItemId, string SourceFile, string Context)> itemReferences,
         List<ValidationIssue> issues)
     {
+        if (root.TryGetProperty("Container", out var containerProp) && containerProp.ValueKind == JsonValueKind.Object)
+        {
+            InspectDropContainer(containerProp, relPack, itemReferences, issues);
+            return;
+        }
+
         if (!root.TryGetProperty("Drops", out var dropsProp) || dropsProp.ValueKind != JsonValueKind.Array)
         {
             issues.Add(new ValidationIssue(
@@ -330,7 +342,7 @@ public sealed class AssetPackValidator
                 IssueSeverity.Error,
                 "Data",
                 relPack,
-                "Drop table file must declare a 'Drops' array."));
+                "Drop table file must declare a 'Container' object or a 'Drops' array."));
             return;
         }
 
@@ -405,6 +417,106 @@ public sealed class AssetPackValidator
                 "Data",
                 relPack,
                 "Drop table 'Drops' array is empty."));
+        }
+    }
+
+    private static void InspectDropContainer(
+        JsonElement container,
+        string relPack,
+        List<(string ItemId, string SourceFile, string Context)> itemReferences,
+        List<ValidationIssue> issues)
+    {
+        var type = container.TryGetProperty("Type", out var typeProp) && typeProp.ValueKind == JsonValueKind.String
+            ? typeProp.GetString()
+            : null;
+
+        if (string.IsNullOrWhiteSpace(type))
+        {
+            issues.Add(new ValidationIssue(
+                RuleCatalog.DataMissingRequiredField,
+                IssueSeverity.Error,
+                "Data",
+                relPack,
+                "Drop Container entry is missing required string field 'Type'."));
+        }
+
+        if (container.TryGetProperty("Weight", out var weightProp) &&
+            weightProp.ValueKind == JsonValueKind.Number &&
+            weightProp.TryGetDouble(out var weight) &&
+            weight < 0)
+        {
+            issues.Add(new ValidationIssue(
+                RuleCatalog.DataInvalidRange,
+                IssueSeverity.Error,
+                "Data",
+                relPack,
+                $"Drop Container Weight cannot be negative (found {weight})."));
+        }
+
+        if (container.TryGetProperty("Item", out var itemObj) && itemObj.ValueKind == JsonValueKind.Object)
+        {
+            if (itemObj.TryGetProperty("ItemId", out var itemIdProp) &&
+                itemIdProp.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(itemIdProp.GetString()))
+            {
+                itemReferences.Add((itemIdProp.GetString()!, relPack, "Container.Item"));
+            }
+            else
+            {
+                issues.Add(new ValidationIssue(
+                    RuleCatalog.DataMissingRequiredField,
+                    IssueSeverity.Error,
+                    "Data",
+                    relPack,
+                    "Drop Container.Item is missing required 'ItemId'."));
+            }
+
+            var minQty = 0;
+            var maxQty = 0;
+            var hasMin = itemObj.TryGetProperty("QuantityMin", out var minProp) && minProp.TryGetInt32(out minQty);
+            var hasMax = itemObj.TryGetProperty("QuantityMax", out var maxProp) && maxProp.TryGetInt32(out maxQty);
+            if (hasMin && minQty < 0)
+            {
+                issues.Add(new ValidationIssue(
+                    RuleCatalog.DataInvalidRange,
+                    IssueSeverity.Error,
+                    "Data",
+                    relPack,
+                    $"Drop QuantityMin cannot be negative (found {minQty})."));
+            }
+
+            if (hasMin && hasMax && maxQty < minQty)
+            {
+                issues.Add(new ValidationIssue(
+                    RuleCatalog.DataInvalidRange,
+                    IssueSeverity.Error,
+                    "Data",
+                    relPack,
+                    $"Drop QuantityMax ({maxQty}) is lower than QuantityMin ({minQty})."));
+            }
+        }
+
+        if (container.TryGetProperty("Containers", out var childrenProp) && childrenProp.ValueKind == JsonValueKind.Array)
+        {
+            var childCount = 0;
+            foreach (var child in childrenProp.EnumerateArray())
+            {
+                childCount++;
+                if (child.ValueKind == JsonValueKind.Object)
+                {
+                    InspectDropContainer(child, relPack, itemReferences, issues);
+                }
+            }
+
+            if (childCount == 0)
+            {
+                issues.Add(new ValidationIssue(
+                    RuleCatalog.DataEmptyCollection,
+                    IssueSeverity.Warning,
+                    "Data",
+                    relPack,
+                    $"Drop Container '{type ?? "Unknown"}' has an empty 'Containers' array."));
+            }
         }
     }
 
@@ -512,20 +624,38 @@ public sealed class AssetPackValidator
         Dictionary<string, string> registry,
         List<ValidationIssue> issues)
     {
-        if (!root.TryGetProperty("Id", out var idProp) ||
-            idProp.ValueKind != JsonValueKind.String ||
-            string.IsNullOrWhiteSpace(idProp.GetString()))
+        string id;
+        if (root.TryGetProperty("Id", out var idProp))
         {
-            issues.Add(new ValidationIssue(
-                RuleCatalog.DataMissingRequiredField,
-                IssueSeverity.Error,
-                "Data",
-                relPack,
-                $"{kind} definition is missing required string field 'Id'."));
-            return null;
+            if (idProp.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(idProp.GetString()))
+            {
+                issues.Add(new ValidationIssue(
+                    RuleCatalog.DataMissingRequiredField,
+                    IssueSeverity.Error,
+                    "Data",
+                    relPack,
+                    $"{kind} definition has an empty or non-string 'Id' field."));
+                return null;
+            }
+
+            id = idProp.GetString()!;
+        }
+        else
+        {
+            // Hytale Early Access base assets omit top-level Id and derive it from the filename stem.
+            id = Path.GetFileNameWithoutExtension(relPack);
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                issues.Add(new ValidationIssue(
+                    RuleCatalog.DataMissingRequiredField,
+                    IssueSeverity.Error,
+                    "Data",
+                    relPack,
+                    $"{kind} definition is missing required string field 'Id'."));
+                return null;
+            }
         }
 
-        var id = idProp.GetString()!;
         if (registry.TryGetValue(id, out var existingFile))
         {
             issues.Add(new ValidationIssue(
@@ -701,7 +831,8 @@ public sealed class AssetPackValidator
 
     private static bool IsBlockFile(string relServer) =>
         relServer.StartsWith("BlockTypes/", StringComparison.OrdinalIgnoreCase) ||
-        relServer.StartsWith("Content/BlockTypes/", StringComparison.OrdinalIgnoreCase);
+        relServer.StartsWith("Content/BlockTypes/", StringComparison.OrdinalIgnoreCase) ||
+        relServer.StartsWith("Item/Block/", StringComparison.OrdinalIgnoreCase);
 
     private static string NormalizeRelPath(string path) =>
         path.Replace('\\', '/').TrimStart('/');
