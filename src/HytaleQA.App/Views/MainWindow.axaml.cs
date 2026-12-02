@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using HytaleQA.App.ViewModels;
@@ -73,6 +74,21 @@ public sealed partial class MainWindow : Window
         if (path is not null)
         {
             vm.ExportCurrentReport(path);
+        }
+    }
+
+    private async void OnCopyMarkdownClicked(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm || string.IsNullOrEmpty(vm.BugReportMarkdown))
+        {
+            return;
+        }
+
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is not null)
+        {
+            await clipboard.SetTextAsync(vm.BugReportMarkdown);
+            vm.StatusHeadline = "Copied Markdown bug report to clipboard.";
         }
     }
 

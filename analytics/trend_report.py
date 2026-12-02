@@ -52,10 +52,11 @@ def compute_diff(previous: dict[str, Any] | None, current: dict[str, Any]) -> di
         }
 
     prev_map = {issue_fingerprint(i): i for i in previous.get("issues", [])}
+    sort_key = lambda item: (item.get("ruleId", ""), item.get("filePath", ""), item.get("message", ""))
     return {
-        "new": [curr_map[k] for k in curr_map.keys() - prev_map.keys()],
-        "fixed": [prev_map[k] for k in prev_map.keys() - curr_map.keys()],
-        "persistent": [curr_map[k] for k in curr_map.keys() & prev_map.keys()],
+        "new": sorted((curr_map[k] for k in curr_map.keys() - prev_map.keys()), key=sort_key),
+        "fixed": sorted((prev_map[k] for k in prev_map.keys() - curr_map.keys()), key=sort_key),
+        "persistent": sorted((curr_map[k] for k in curr_map.keys() & prev_map.keys()), key=sort_key),
     }
 
 
@@ -151,28 +152,154 @@ def render_markdown(summary: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _render_trend_svg(timeline: list[dict[str, Any]]) -> str:
+    width = 560
+    height = 204
+    pad_l = 36
+    pad_r = 16
+    pad_t = 22
+    pad_b = 36
+    plot_w = width - pad_l - pad_r
+    plot_h = height - pad_t - pad_b
+
+    max_val = max((r["errors"] + r["warnings"] for r in timeline), default=0)
+    y_max = max(4, math.ceil(max_val / 4.0) * 4)
+
+    grid_lines: list[str] = []
+    for step in range(5):
+        val = int(round(y_max * step / 4))
+        y = pad_t + plot_h - (plot_h * step / 4)
+        grid_lines.append(
+            f'<line x1="{pad_l}" y1="{y:.1f}" x2="{width - pad_r}" y2="{y:.1f}" '
+            f'stroke="#E4E2DA" stroke-width="1" />'
+            f'<text x="{pad_l - 8}" y="{y + 3.5:.1f}" text-anchor="end" '
+            f'fill="#767680" font-family="Segoe UI, -apple-system, sans-serif" font-size="10.5">{val}</text>'
+        )
+
+    n = max(1, len(timeline))
+    slot_w = plot_w / n
+    bar_w = min(44.0, max(14.0, slot_w * 0.34))
+
+    bars: list[str] = []
+    for idx, run in enumerate(timeline):
+        cx = pad_l + slot_w * (idx + 0.5)
+        err_h = (run["errors"] / y_max) * plot_h if y_max else 0.0
+        warn_h = (run["warnings"] / y_max) * plot_h if y_max else 0.0
+        base_y = pad_t + plot_h
+
+        err_y = base_y - err_h
+        warn_y = err_y - warn_h
+        x = cx - bar_w / 2
+
+        if err_h > 0:
+            bars.append(
+                f'<rect x="{x:.1f}" y="{err_y:.1f}" width="{bar_w:.1f}" height="{err_h:.1f}" '
+                f'fill="#C43B2E" rx="1" />'
+            )
+        if warn_h > 0:
+            bars.append(
+                f'<rect x="{x:.1f}" y="{warn_y:.1f}" width="{bar_w:.1f}" height="{warn_h:.1f}" '
+                f'fill="#D4892A" rx="1" />'
+            )
+        if err_h == 0 and warn_h == 0:
+            bars.append(
+                f'<rect x="{x:.1f}" y="{base_y - 3:.1f}" width="{bar_w:.1f}" height="3" '
+                f'fill="#1E7A4C" rx="1" />'
+            )
+
+        total = run["errors"] + run["warnings"]
+        label_y = min(warn_y, err_y) - 6 if total > 0 else base_y - 8
+        total_txt = str(total) if total > 0 else "0 (clean)"
+        total_col = "#17171A" if total > 0 else "#1E7A4C"
+        bars.append(
+            f'<text x="{cx:.1f}" y="{label_y:.1f}" text-anchor="middle" fill="{total_col}" '
+            f'font-family="Segoe UI, -apple-system, sans-serif" font-size="11" font-weight="600">'
+            f'{html.escape(total_txt)}</text>'
+        )
+
+        short_name = run["source"]
+        if len(short_name) > 18:
+            short_name = short_name[:15] + "..."
+        bars.append(
+            f'<text x="{cx:.1f}" y="{base_y + 15:.1f}" text-anchor="middle" fill="#4E4E56" '
+            f'font-family="Segoe UI, -apple-system, sans-serif" font-size="11">{html.escape(short_name)}</text>'
+            f'<text x="{cx:.1f}" y="{base_y + 29:.1f}" text-anchor="middle" fill="#8C8C96" '
+            f'font-family="Segoe UI, -apple-system, sans-serif" font-size="10">{run["durationMs"]} ms</text>'
+        )
+
+    return (
+        f'<svg viewBox="0 0 {width} {height}" width="100%" height="{height}" '
+        f'role="img" aria-label="Findings trend per run">'
+        + "".join(grid_lines)
+        + "".join(bars)
+        + "</svg>"
+    )
+
+
 def render_html(summary: dict[str, Any]) -> str:
     diff = summary["diff"]
     latest = summary["latestRun"]
+    gate_passed = latest["errorCount"] == 0 and latest["filesScanned"] > 0
 
     def esc(val: Any) -> str:
         return html.escape(str(val))
 
+    max_rule_count = max((c for _, c in summary["topRules"]), default=1)
     rule_rows = "\n".join(
-        f"<tr><td><code>{esc(rule)}</code></td><td>{count}</td></tr>"
+        "<tr>"
+        f"<td><code class='rule'>{esc(rule)}</code></td>"
+        "<td class='bar-cell'>"
+        f"<div class='bar-track'><span class='bar-fill' style='width:{(count / max_rule_count) * 100:.1f}%'></span></div>"
+        "</td>"
+        f"<td class='num'>{count}</td>"
+        "</tr>"
         for rule, count in summary["topRules"]
-    ) or "<tr><td colspan='2'>No findings recorded.</td></tr>"
+    ) or "<tr><td colspan='3' class='empty'>No findings recorded.</td></tr>"
 
     timeline_rows = "\n".join(
         "<tr>"
         f"<td><code>{esc(r['source'])}</code></td>"
-        f"<td>{r['filesScanned']}</td>"
-        f"<td class='{'err' if r['errors'] else 'ok'}'>{r['errors']}</td>"
-        f"<td class='{'warn' if r['warnings'] else 'ok'}'>{r['warnings']}</td>"
-        f"<td>{r['durationMs']} ms</td>"
+        f"<td class='num'>{r['filesScanned']}</td>"
+        f"<td class='num {'err' if r['errors'] else 'ok'}'>{r['errors']}</td>"
+        f"<td class='num {'warn' if r['warnings'] else 'ok'}'>{r['warnings']}</td>"
+        f"<td class='num muted'>{r['durationMs']} ms</td>"
+        f"<td class='num'><span class='pill {'pill-pass' if r['errors'] == 0 else 'pill-fail'}'>"
+        f"{'Pass' if r['errors'] == 0 else 'Fail'}</span></td>"
         "</tr>"
         for r in summary["timeline"]
     )
+
+    diff_entries: list[tuple[str, str, dict[str, Any]]] = []
+    for item in diff["new"]:
+        diff_entries.append(("New", "diff-new", item))
+    for item in diff["persistent"]:
+        diff_entries.append(("Open", "diff-open", item))
+    for item in diff["fixed"]:
+        diff_entries.append(("Fixed", "diff-fixed", item))
+
+    shown_diff = diff_entries[:6]
+    hidden_count = max(0, len(diff_entries) - len(shown_diff))
+
+    diff_rows = "\n".join(
+        "<tr>"
+        f"<td><span class='pill {cls}'>{tag}</span></td>"
+        f"<td><code class='rule'>{esc(item.get('ruleId', ''))}</code></td>"
+        f"<td><code class='path'>{esc(item.get('filePath', ''))}</code></td>"
+        f"<td class='msg'>{esc(item.get('message', ''))}</td>"
+        "</tr>"
+        for tag, cls, item in shown_diff
+    ) or "<tr><td colspan='4' class='empty'>No changes between runs.</td></tr>"
+
+    hidden_note = (
+        f"<div class='table-foot'>Showing {len(shown_diff)} of {len(diff_entries)} diff entries "
+        f"(+{hidden_count} additional entries in JSON summary).</div>"
+        if hidden_count > 0
+        else ""
+    )
+
+    trend_svg = _render_trend_svg(summary["timeline"])
+    gate_cls = "gate-pass" if gate_passed else "gate-fail"
+    gate_text = "Gate passed" if gate_passed else "Gate failed"
 
     return f"""<!doctype html>
 <html lang="en">
@@ -181,44 +308,374 @@ def render_html(summary: dict[str, Any]) -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>HytaleQA Quality Trend Report</title>
   <style>
-    body {{ font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #10141b; color: #e6edf5; margin: 0; padding: 24px; }}
-    .wrap {{ max-width: 980px; margin: 0 auto; }}
-    h1, h2 {{ color: #f6f9fc; }}
-    .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 16px 0 24px; }}
-    .card {{ background: #18202c; border: 1px solid #2b374a; border-radius: 8px; padding: 14px; }}
-    .label {{ font-size: 12px; color: #95a5bc; text-transform: uppercase; letter-spacing: 0.04em; }}
-    .value {{ font-size: 24px; font-weight: 700; margin-top: 4px; }}
-    table {{ width: 100%; border-collapse: collapse; background: #18202c; border: 1px solid #2b374a; border-radius: 8px; overflow: hidden; margin-bottom: 24px; }}
-    th, td {{ text-align: left; padding: 10px 12px; border-bottom: 1px solid #263244; font-size: 14px; }}
-    th {{ background: #1f2938; color: #b7c6db; }}
-    code {{ color: #8cc4ff; }}
-    .ok {{ color: #7ee787; font-weight: 600; }}
-    .warn {{ color: #f6c177; font-weight: 600; }}
-    .err {{ color: #ff7b72; font-weight: 600; }}
+    :root {{
+      --ground: #F4F2EC;
+      --sheet: #FFFFFF;
+      --well: #ECEAE2;
+      --line: #DCD9CE;
+      --line-soft: #E9E7DF;
+      --ink: #17171A;
+      --ink-2: #4E4E56;
+      --ink-3: #787882;
+      --accent: #B46212;
+      --ok: #1B7445;
+      --ok-bg: #EBF6EF;
+      --ok-bd: #B6DEC6;
+      --warn: #A15C07;
+      --warn-bg: #FDF5E6;
+      --warn-bd: #E8CFA0;
+      --err: #B82E24;
+      --err-bg: #FCECEB;
+      --err-bd: #E8B8B4;
+      --sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      --mono: Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+    }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      background: var(--ground);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 13.5px;
+      line-height: 1.45;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+    }}
+    .page {{
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 28px 24px 36px;
+    }}
+    .masthead {{
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 16px;
+      border-bottom: 2px solid var(--ink);
+      margin-bottom: 20px;
+    }}
+    .brand-row {{
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }}
+    .mark {{
+      width: 24px;
+      height: 24px;
+      background: var(--ink);
+      color: #F4C072;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: 0.02em;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }}
+    h1 {{
+      margin: 0;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      line-height: 1.15;
+    }}
+    .meta {{
+      margin-top: 4px;
+      font-size: 12.5px;
+      color: var(--ink-3);
+    }}
+    .gate {{
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 2px;
+      border: 1px solid;
+      white-space: nowrap;
+    }}
+    .gate .dot {{ width: 7px; height: 7px; border-radius: 50%; }}
+    .gate-pass {{ background: var(--ok-bg); border-color: var(--ok-bd); color: var(--ok); }}
+    .gate-pass .dot {{ background: var(--ok); }}
+    .gate-fail {{ background: var(--err-bg); border-color: var(--err-bd); color: var(--err); }}
+    .gate-fail .dot {{ background: var(--err); }}
+
+    .strip {{
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      background: var(--sheet);
+      border: 1px solid var(--line);
+      border-radius: 2px;
+      margin-bottom: 20px;
+    }}
+    .metric {{
+      padding: 13px 16px;
+      border-right: 1px solid var(--line-soft);
+    }}
+    .metric:last-child {{ border-right: 0; }}
+    .metric-label {{
+      font-size: 12px;
+      color: var(--ink-3);
+      font-weight: 500;
+      margin-bottom: 4px;
+    }}
+    .metric-val {{
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }}
+    .metric-sub {{
+      margin-top: 3px;
+      font-size: 11.5px;
+      color: var(--ink-3);
+    }}
+    .delta {{ display: flex; gap: 8px; align-items: baseline; font-size: 19px; }}
+    .rate-bar {{
+      height: 3px;
+      background: var(--well);
+      margin-top: 8px;
+      overflow: hidden;
+    }}
+    .rate-bar span {{
+      display: block;
+      height: 100%;
+      background: var(--ok);
+    }}
+
+    .split {{
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 16px;
+      margin-bottom: 18px;
+      align-items: start;
+    }}
+    .sheet {{
+      background: var(--sheet);
+      border: 1px solid var(--line);
+      border-radius: 2px;
+    }}
+    .sheet-head {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+      background: #FAF9F6;
+    }}
+    .sheet-head h2 {{
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+    }}
+    .legend {{
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11.5px;
+      color: var(--ink-3);
+    }}
+    .legend i {{
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 1px;
+      margin-right: 4px;
+      vertical-align: -1px;
+    }}
+    .chart-box {{
+      padding: 12px 14px 8px;
+      border-bottom: 1px solid var(--line-soft);
+    }}
+    table {{
+      width: 100%;
+      border-collapse: collapse;
+    }}
+    th, td {{
+      padding: 6.5px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--line-soft);
+      font-size: 12.5px;
+    }}
+    tbody tr:last-child td {{ border-bottom: 0; }}
+    th {{
+      background: #FAF9F6;
+      color: var(--ink-3);
+      font-weight: 600;
+      font-size: 11.5px;
+      border-bottom: 1px solid var(--line);
+    }}
+    .num {{
+      text-align: right;
+      white-space: nowrap;
+    }}
+    code {{
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink);
+    }}
+    code.rule {{
+      color: #2B2B32;
+      font-weight: 600;
+    }}
+    code.path {{
+      color: var(--ink-2);
+      font-size: 11.5px;
+    }}
+    .msg {{ color: var(--ink-2); }}
+    .ok {{ color: var(--ok); font-weight: 600; }}
+    .warn {{ color: var(--warn); font-weight: 600; }}
+    .err {{ color: var(--err); font-weight: 600; }}
+    .muted {{ color: var(--ink-3); }}
+    .bar-cell {{ width: 38%; }}
+    .bar-track {{
+      height: 6px;
+      background: var(--well);
+      border-radius: 1px;
+      overflow: hidden;
+    }}
+    .bar-fill {{
+      display: block;
+      height: 100%;
+      background: var(--accent);
+    }}
+    .pill {{
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 2px;
+      border: 1px solid;
+      line-height: 1.45;
+    }}
+    .pill-pass, .diff-fixed {{ background: var(--ok-bg); border-color: var(--ok-bd); color: var(--ok); }}
+    .pill-fail, .diff-new {{ background: var(--err-bg); border-color: var(--err-bd); color: var(--err); }}
+    .diff-open {{ background: var(--warn-bg); border-color: var(--warn-bd); color: var(--warn); }}
+    .table-foot {{
+      padding: 8px 14px;
+      border-top: 1px solid var(--line-soft);
+      font-size: 11.5px;
+      color: var(--ink-3);
+      background: #FAF9F6;
+    }}
+    .empty {{ color: var(--ink-3); text-align: center; padding: 18px 14px; }}
+    @media (max-width: 860px) {{
+      .strip {{ grid-template-columns: repeat(2, 1fr); }}
+      .metric {{ border-bottom: 1px solid var(--line-soft); }}
+      .split {{ grid-template-columns: 1fr; }}
+    }}
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <h1>HytaleQA Quality Trend Report</h1>
-    <div class="grid">
-      <div class="card"><div class="label">Runs Analyzed</div><div class="value">{summary['runCount']}</div></div>
-      <div class="card"><div class="label">Pass Rate</div><div class="value">{summary['passRatePct']}%</div></div>
-      <div class="card"><div class="label">Duration p95</div><div class="value">{summary['durationP95Ms']} ms</div></div>
-      <div class="card"><div class="label">New / Fixed / Persistent</div><div class="value">+{diff['newCount']} / -{diff['fixedCount']} / {diff['persistentCount']}</div></div>
-      <div class="card"><div class="label">Latest Errors</div><div class="value {'err' if latest['errorCount'] else 'ok'}">{latest['errorCount']}</div></div>
-    </div>
+  <div class="page">
+    <header class="masthead">
+      <div>
+        <div class="brand-row">
+          <span class="mark">HQ</span>
+          <h1>HytaleQA Quality Trend Report</h1>
+        </div>
+        <div class="meta">Latest: {esc(latest['source'])} &middot; {summary['runCount']} runs analyzed &middot; avg scan {summary['durationAvgMs']} ms</div>
+      </div>
+      <div class="gate {gate_cls}"><span class="dot"></span>{gate_text}</div>
+    </header>
 
-    <h2>Run History</h2>
-    <table>
-      <thead><tr><th>Report</th><th>Files</th><th>Errors</th><th>Warnings</th><th>Duration</th></tr></thead>
-      <tbody>{timeline_rows}</tbody>
-    </table>
+    <section class="strip" aria-label="Key metrics">
+      <div class="metric">
+        <div class="metric-label">Runs analyzed</div>
+        <div class="metric-val">{summary['runCount']}</div>
+        <div class="metric-sub">{summary['passedRuns']} passed</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Pass rate</div>
+        <div class="metric-val">{summary['passRatePct']}%</div>
+        <div class="rate-bar"><span style="width:{min(100.0, max(0.0, summary['passRatePct'])):.1f}%"></span></div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Scan latency p95</div>
+        <div class="metric-val">{summary['durationP95Ms']} ms</div>
+        <div class="metric-sub">avg {summary['durationAvgMs']} ms</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Diff vs previous</div>
+        <div class="metric-val delta">
+          <span class="{'err' if diff['newCount'] else 'muted'}">+{diff['newCount']}</span>
+          <span class="{'ok' if diff['fixedCount'] else 'muted'}">-{diff['fixedCount']}</span>
+          <span class="muted">{diff['persistentCount']}</span>
+        </div>
+        <div class="metric-sub">new / fixed / open</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Latest run errors</div>
+        <div class="metric-val {'err' if latest['errorCount'] else 'ok'}">{latest['errorCount']}</div>
+        <div class="metric-sub">{latest['warningCount']} warnings &middot; {latest['filesScanned']} files</div>
+      </div>
+    </section>
 
-    <h2>Top Triggered Rules</h2>
-    <table>
-      <thead><tr><th>Rule ID</th><th>Count</th></tr></thead>
-      <tbody>{rule_rows}</tbody>
-    </table>
+    <section class="split">
+      <div class="sheet">
+        <div class="sheet-head">
+          <h2>Run history</h2>
+          <div class="legend">
+            <span><i style="background:#C43B2E"></i>Errors</span>
+            <span><i style="background:#D4892A"></i>Warnings</span>
+            <span><i style="background:#1E7A4C"></i>Clean</span>
+          </div>
+        </div>
+        <div class="chart-box">{trend_svg}</div>
+        <table>
+          <thead>
+            <tr>
+              <th>Report</th>
+              <th class="num">Files</th>
+              <th class="num">Errors</th>
+              <th class="num">Warnings</th>
+              <th class="num">Duration</th>
+              <th class="num">Gate</th>
+            </tr>
+          </thead>
+          <tbody>{timeline_rows}</tbody>
+        </table>
+      </div>
+
+      <div class="sheet">
+        <div class="sheet-head">
+          <h2>Top triggered rules</h2>
+          <div class="legend">{len(summary['topRules'])} rules</div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Rule ID</th>
+              <th>Share</th>
+              <th class="num">Hits</th>
+            </tr>
+          </thead>
+          <tbody>{rule_rows}</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="sheet">
+      <div class="sheet-head">
+        <h2>Latest run diff</h2>
+        <div class="legend">+{diff['newCount']} new &middot; -{diff['fixedCount']} fixed &middot; {diff['persistentCount']} open</div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:76px">Change</th>
+            <th style="width:136px">Rule ID</th>
+            <th style="width:240px">Location</th>
+            <th>Finding</th>
+          </tr>
+        </thead>
+        <tbody>{diff_rows}</tbody>
+      </table>
+      {hidden_note}
+    </section>
   </div>
 </body>
 </html>

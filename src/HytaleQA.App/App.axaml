@@ -2,7 +2,139 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="HytaleQA.App.App"
              RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <SolidColorBrush x:Key="SurfaceBase" Color="#111113" />
+    <SolidColorBrush x:Key="SurfaceChrome" Color="#161619" />
+    <SolidColorBrush x:Key="SurfaceToolbar" Color="#141417" />
+    <SolidColorBrush x:Key="SurfaceHeader" Color="#1B1B1F" />
+    <SolidColorBrush x:Key="SurfaceControl" Color="#1E1E22" />
+    <SolidColorBrush x:Key="SurfaceControlHover" Color="#27272D" />
+    <SolidColorBrush x:Key="SurfaceWell" Color="#0B0B0D" />
+    <SolidColorBrush x:Key="Hairline" Color="#25252B" />
+    <SolidColorBrush x:Key="ControlBorder" Color="#32323A" />
+    <SolidColorBrush x:Key="InkPrimary" Color="#EFEFF1" />
+    <SolidColorBrush x:Key="InkSecondary" Color="#A1A1AA" />
+    <SolidColorBrush x:Key="InkMuted" Color="#767681" />
+    <SolidColorBrush x:Key="AccentFill" Color="#D4892A" />
+    <SolidColorBrush x:Key="AccentHover" Color="#E39A3B" />
+    <SolidColorBrush x:Key="AccentInk" Color="#140F07" />
+    <FontFamily x:Key="UiFont">Segoe UI, SF Pro Text, Liberation Sans, Noto Sans, $Default</FontFamily>
+    <FontFamily x:Key="MonoFont">Consolas, Liberation Mono, Monospace</FontFamily>
+  </Application.Resources>
+
   <Application.Styles>
     <FluentTheme />
+
+    <Style Selector="Window">
+      <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{StaticResource InkPrimary}" />
+      <Setter Property="Background" Value="{StaticResource SurfaceBase}" />
+    </Style>
+
+    <Style Selector="Button">
+      <Setter Property="Background" Value="{StaticResource SurfaceControl}" />
+      <Setter Property="Foreground" Value="{StaticResource InkPrimary}" />
+      <Setter Property="BorderBrush" Value="{StaticResource ControlBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Padding" Value="12,5" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource SurfaceControlHover}" />
+      <Setter Property="BorderBrush" Value="#45454F" />
+    </Style>
+
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{StaticResource AccentFill}" />
+      <Setter Property="Foreground" Value="{StaticResource AccentInk}" />
+      <Setter Property="BorderBrush" Value="{StaticResource AccentFill}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource AccentHover}" />
+      <Setter Property="BorderBrush" Value="{StaticResource AccentHover}" />
+      <Setter Property="Foreground" Value="{StaticResource AccentInk}" />
+    </Style>
+
+    <Style Selector="Button.nav">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{StaticResource InkSecondary}" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Padding" Value="12,5" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="Button.nav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#202026" />
+      <Setter Property="Foreground" Value="{StaticResource InkPrimary}" />
+    </Style>
+    <Style Selector="Button.nav.active">
+      <Setter Property="Background" Value="#24242B" />
+      <Setter Property="Foreground" Value="{StaticResource InkPrimary}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="Button.filter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{StaticResource Hairline}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{StaticResource InkSecondary}" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Padding" Value="9,3" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Button.filter:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1E1E24" />
+      <Setter Property="Foreground" Value="{StaticResource InkPrimary}" />
+    </Style>
+    <Style Selector="Button.filter.active">
+      <Setter Property="Background" Value="#26262E" />
+      <Setter Property="BorderBrush" Value="#4A4A56" />
+      <Setter Property="Foreground" Value="{StaticResource InkPrimary}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="{StaticResource SurfaceWell}" />
+      <Setter Property="Foreground" Value="{StaticResource InkPrimary}" />
+      <Setter Property="BorderBrush" Value="{StaticResource ControlBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Padding" Value="9,5" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{StaticResource AccentFill}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <Style Selector="ListBox">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#17171B" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1E1D1B" />
+    </Style>
   </Application.Styles>
 </Application>

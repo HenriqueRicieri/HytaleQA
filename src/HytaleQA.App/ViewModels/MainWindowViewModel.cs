@@ -45,14 +45,86 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [ObservableProperty]
     private int _selectedTabIndex;
 
+    [ObservableProperty]
+    private string _gateLabel = "Idle";
+
+    [ObservableProperty]
+    private string _gateState = "Idle";
+
     public ObservableCollection<ValidationIssue> FilteredIssues { get; } = [];
     public ObservableCollection<ErrorCluster> LogClusters { get; } = [];
     public ObservableCollection<LogDiagnostic> LogDiagnostics { get; } = [];
 
     public IReadOnlyList<string> SeverityOptions { get; } = ["All", "Error", "Warning", "Info"];
 
-    partial void OnSeverityFilterChanged(string value) => ApplyIssueFilter();
+    public bool IsValidatorSelected => SelectedTabIndex == 0;
+    public bool IsLogAnalyzerSelected => SelectedTabIndex == 1;
+
+    public bool IsFilterAll => SeverityFilter.Equals("All", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterError => SeverityFilter.Equals("Error", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterWarning => SeverityFilter.Equals("Warning", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterInfo => SeverityFilter.Equals("Info", StringComparison.OrdinalIgnoreCase);
+
+    public int TotalIssueCount => _allIssues.Count;
+    public int ErrorIssueCount => _allIssues.Count(i => i.Severity == IssueSeverity.Error);
+    public int WarningIssueCount => _allIssues.Count(i => i.Severity == IssueSeverity.Warning);
+    public int InfoIssueCount => _allIssues.Count(i => i.Severity == IssueSeverity.Info);
+
+    public string AllFilterLabel => $"All ({TotalIssueCount})";
+    public string ErrorFilterLabel => $"Errors ({ErrorIssueCount})";
+    public string WarningFilterLabel => $"Warnings ({WarningIssueCount})";
+    public string InfoFilterLabel => $"Info ({InfoIssueCount})";
+
+    public string FilteredCountSummary => _lastValidationReport is null
+        ? "No scan run yet"
+        : $"{FilteredIssues.Count} of {TotalIssueCount} shown";
+
+    public string ClusterHeaderSummary => _lastLogReport is null
+        ? "No log analyzed"
+        : $"{LogClusters.Count} unique cluster(s) from {_lastLogReport.TotalLines} lines";
+
+    public bool HasNoFilteredIssues => FilteredIssues.Count == 0;
+
+    public string EmptyStateTitle => _lastValidationReport is null
+        ? "No validation run yet"
+        : TotalIssueCount == 0
+            ? "All checks passed"
+            : "No findings match current filter";
+
+    public string EmptyStateSubtitle => _lastValidationReport is null
+        ? "Select an asset pack folder or dedicated server directory above to run static QA checks."
+        : TotalIssueCount == 0
+            ? $"Scanned {_lastValidationReport.FilesScanned} files in {_lastValidationReport.DurationMs} ms with zero errors or warnings."
+            : "Clear the search box or switch the severity filter back to All to see every finding.";
+
+    partial void OnSelectedTabIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsValidatorSelected));
+        OnPropertyChanged(nameof(IsLogAnalyzerSelected));
+    }
+
+    partial void OnSeverityFilterChanged(string value)
+    {
+        ApplyIssueFilter();
+        NotifyFilterStateChanged();
+    }
+
     partial void OnSearchQueryChanged(string value) => ApplyIssueFilter();
+
+    [RelayCommand]
+    public void SelectValidatorTab() => SelectedTabIndex = 0;
+
+    [RelayCommand]
+    public void SelectLogAnalyzerTab() => SelectedTabIndex = 1;
+
+    [RelayCommand]
+    public void SetSeverityFilter(string severity)
+    {
+        if (!string.IsNullOrWhiteSpace(severity))
+        {
+            SeverityFilter = severity;
+        }
+    }
 
     [RelayCommand]
     public void ValidatePack()
@@ -107,6 +179,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         BugReportMarkdown = ServerLogAnalyzer.RenderBugReportMarkdown(report);
         StatusHeadline = $"Analyzed {Path.GetFileName(report.SourceFile)} in {report.DurationMs} ms.";
         SummaryMetrics = $"Lines: {report.TotalLines} | Errors: {report.ErrorCount} | Warnings: {report.WarningCount} | Clusters: {report.ErrorClusters.Count}";
+        GateLabel = report.ErrorCount > 0 ? $"{report.ErrorClusters.Count} clusters" : "Log clean";
+        GateState = report.ErrorCount > 0 ? "Failed" : "Passed";
+        OnPropertyChanged(nameof(ClusterHeaderSummary));
     }
 
     public bool ExportCurrentReport(string outputPath)
@@ -150,6 +225,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         var gate = report.GateStatus();
         StatusHeadline = $"{report.TargetKind} scan finished in {report.DurationMs} ms ({gate}).";
         SummaryMetrics = $"Files scanned: {report.FilesScanned} | Errors: {report.ErrorCount} | Warnings: {report.WarningCount} | Gate: {gate}";
+        GateLabel = gate.Equals("PASSED", StringComparison.OrdinalIgnoreCase) ? "Gate passed" : "Gate failed";
+        GateState = gate.Equals("PASSED", StringComparison.OrdinalIgnoreCase) ? "Passed" : "Failed";
+        NotifyCountsChanged();
     }
 
     private void ApplyIssueFilter()
@@ -175,5 +253,30 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
             FilteredIssues.Add(issue);
         }
+
+        OnPropertyChanged(nameof(FilteredCountSummary));
+        OnPropertyChanged(nameof(HasNoFilteredIssues));
+        OnPropertyChanged(nameof(EmptyStateTitle));
+        OnPropertyChanged(nameof(EmptyStateSubtitle));
+    }
+
+    private void NotifyCountsChanged()
+    {
+        OnPropertyChanged(nameof(TotalIssueCount));
+        OnPropertyChanged(nameof(ErrorIssueCount));
+        OnPropertyChanged(nameof(WarningIssueCount));
+        OnPropertyChanged(nameof(InfoIssueCount));
+        OnPropertyChanged(nameof(AllFilterLabel));
+        OnPropertyChanged(nameof(ErrorFilterLabel));
+        OnPropertyChanged(nameof(WarningFilterLabel));
+        OnPropertyChanged(nameof(InfoFilterLabel));
+    }
+
+    private void NotifyFilterStateChanged()
+    {
+        OnPropertyChanged(nameof(IsFilterAll));
+        OnPropertyChanged(nameof(IsFilterError));
+        OnPropertyChanged(nameof(IsFilterWarning));
+        OnPropertyChanged(nameof(IsFilterInfo));
     }
 }
