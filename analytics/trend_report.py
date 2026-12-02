@@ -574,7 +574,13 @@ def render_html(summary: dict[str, Any]) -> str:
     <header class="masthead">
       <div>
         <div class="brand-row">
-          <span class="mark">HQ</span>
+          <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true" style="border-radius:3px;flex-shrink:0">
+            <rect width="64" height="64" rx="8" fill="#111113"/>
+            <polygon points="32,9 53,21 32,33 11,21" fill="#EFEFF1" stroke="#D4892A" stroke-width="3.2" stroke-linejoin="miter"/>
+            <polygon points="11,21 32,33 32,55 11,43" fill="#EFEFF1" stroke="#D4892A" stroke-width="3.2" stroke-linejoin="miter"/>
+            <polygon points="53,21 32,33 32,55 53,43" fill="#111113" stroke="#D4892A" stroke-width="3.2" stroke-linejoin="miter"/>
+            <path d="M37 40 L41 44 L49 34" fill="none" stroke="#D4892A" stroke-width="3.2" stroke-linecap="square"/>
+          </svg>
           <h1>HytaleQA Quality Trend Report</h1>
         </div>
         <div class="meta">Latest: {esc(latest['source'])} &middot; {summary['runCount']} runs analyzed &middot; avg scan {summary['durationAvgMs']} ms</div>

@@ -6,6 +6,7 @@
         x:Class="HytaleQA.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="HytaleQA - Asset, Server &amp; Log QA Workbench"
+        Icon="avares://HytaleQA.App/Assets/hytaleqa.ico"
         Width="1160"
         Height="740"
         MinWidth="900"
@@ -23,14 +24,11 @@
       <Grid ColumnDefinitions="Auto,Auto,*,Auto">
         <!-- Brand mark + title -->
         <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-          <Border Width="22" Height="22" Background="#1F1912" BorderBrush="#6E4A1B" BorderThickness="1" CornerRadius="3">
-            <Path Data="M 4,5 L 4,15 M 4,10 L 12,10 M 12,5 L 12,15 M 14.5,14.5 L 16,14.5"
-                  Stroke="#E39A3B"
-                  StrokeThickness="1.75"
-                  StrokeLineCap="Square"
-                  HorizontalAlignment="Center"
-                  VerticalAlignment="Center" />
-          </Border>
+          <Image Source="avares://HytaleQA.App/Assets/logo-64.png"
+                 Width="24"
+                 Height="24"
+                 RenderOptions.BitmapInterpolationMode="HighQuality"
+                 VerticalAlignment="Center" />
           <TextBlock Text="HytaleQA"
                      FontSize="14"
                      FontWeight="SemiBold"
